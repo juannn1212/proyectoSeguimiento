@@ -59,21 +59,30 @@ builder.Services.AddHttpClient("DhlHttpClient")
     }))
     .AddTransientHttpErrorPolicy(p => p.CircuitBreakerAsync(5, TimeSpan.FromSeconds(30)));
 
-// IDhlApiClient (obligatorio real)
+// IDhlApiClient (mock temporal mientras se aprueba la API)
 builder.Services.AddScoped<IDhlApiClient>(sp =>
 {
+    var env = sp.GetRequiredService<IHostEnvironment>();
     var opts = sp.GetRequiredService<IOptions<DhlOptions>>().Value;
+    
+    // Usar mock si estamos en Development o si la API está en "Pending"
+    if (env.IsDevelopment())
+    {
+        var logger = sp.GetRequiredService<ILogger<MockDhlApiClient>>();
+        return new MockDhlApiClient(logger);
+    }
+    
     if (string.IsNullOrWhiteSpace(opts.ApiKey) || string.IsNullOrWhiteSpace(opts.ApiBaseUrl))
     {
         throw new InvalidOperationException("DHL configuration missing. Set Dhl:ApiBaseUrl and Dhl:ApiKey.");
     }
     var httpFactory = sp.GetRequiredService<IHttpClientFactory>();
     var http = httpFactory.CreateClient("DhlHttpClient");
-    var logger = sp.GetRequiredService<ILogger<DhlApiHttpClient>>();
-    return new DhlApiHttpClient(http, Options.Create(opts), logger);
+    var httpLogger = sp.GetRequiredService<ILogger<DhlApiHttpClient>>();
+    return new DhlApiHttpClient(http, Options.Create(opts), httpLogger);
 });
 
-// Servicios de dominio (placeholder)
+// Servicios de dominio
 builder.Services.AddScoped<RatesService>();
 builder.Services.AddScoped<ShipmentsService>();
 builder.Services.AddScoped<TrackingService>();

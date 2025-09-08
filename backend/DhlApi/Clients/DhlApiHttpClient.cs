@@ -21,11 +21,18 @@ public class DhlApiHttpClient : IDhlApiClient
         
         if (!string.IsNullOrWhiteSpace(_options.ApiBaseUrl))
         {
-            _httpClient.BaseAddress = new Uri(_options.ApiBaseUrl);
+            // Asegurar que la URL base termine con /
+            var baseUrl = _options.ApiBaseUrl.TrimEnd('/') + "/";
+            _httpClient.BaseAddress = new Uri(baseUrl);
         }
-        if (!string.IsNullOrWhiteSpace(_options.ApiKey))
+        // Configurar autenticación con API Key + Secret
+        if (!string.IsNullOrWhiteSpace(_options.ApiKey) && !string.IsNullOrWhiteSpace(_options.ApiSecret))
         {
-            _httpClient.DefaultRequestHeaders.Add("X-API-KEY", _options.ApiKey);
+            // Basic Auth: username = ApiKey, password = ApiSecret
+            var basicAuth = Convert.ToBase64String(Encoding.UTF8.GetBytes($"{_options.ApiKey}:{_options.ApiSecret}"));
+            _httpClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Basic", basicAuth);
+            
+            _logger.LogInformation("Authentication configured with API Key: {ApiKey}", _options.ApiKey[..8] + "***");
         }
         _httpClient.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
     }
@@ -36,7 +43,7 @@ public class DhlApiHttpClient : IDhlApiClient
             $"{request.OriginCountry}-{request.OriginPostalCode}",
             $"{request.DestinationCountry}-{request.DestinationPostalCode}");
 
-        // Mapear a formato MyDHL API
+        // Mapear a formato MyDHL API estándar
         var dhlRequest = new
         {
             customerDetails = new
@@ -46,8 +53,15 @@ public class DhlApiHttpClient : IDhlApiClient
                     postalAddress = new
                     {
                         postalCode = request.OriginPostalCode,
-                        cityName = "City", // En producción, se puede inferir o pedir
+                        cityName = "Origin City",
                         countryCode = request.OriginCountry
+                    },
+                    contactInformation = new
+                    {
+                        fullName = "Test Shipper",
+                        companyName = "Test Company",
+                        phone = "+1234567890",
+                        email = "test@test.com"
                     }
                 },
                 receiverDetails = new
@@ -55,8 +69,15 @@ public class DhlApiHttpClient : IDhlApiClient
                     postalAddress = new
                     {
                         postalCode = request.DestinationPostalCode,
-                        cityName = "City",
+                        cityName = "Destination City", 
                         countryCode = request.DestinationCountry
+                    },
+                    contactInformation = new
+                    {
+                        fullName = "Test Receiver",
+                        companyName = "Test Company",
+                        phone = "+1234567890",
+                        email = "test@test.com"
                     }
                 }
             },
@@ -74,12 +95,14 @@ public class DhlApiHttpClient : IDhlApiClient
                         length = request.LengthCm,
                         width = request.WidthCm,
                         height = request.HeightCm
-                    }
+                    },
+                    typeCode = "BOX"
                 }
             },
-            isCustomsDeclarable = false,
+            plannedShippingDateAndTime = DateTime.UtcNow.AddDays(1).ToString("yyyy-MM-ddTHH:mm:ss"),
             unitOfMeasurement = "metric",
-            currencyCode = "USD"
+            currencyCode = "USD",
+            isCustomsDeclarable = false
         };
 
         var json = JsonSerializer.Serialize(dhlRequest, JsonOptions);
@@ -89,7 +112,9 @@ public class DhlApiHttpClient : IDhlApiClient
         {
             _logger.LogInformation("Calling DHL API: POST /rates with payload size: {Size} bytes", json.Length);
             
-            var response = await _httpClient.PostAsync("/rates", content, cancellationToken);
+            var fullUrl = $"{_options.ApiBaseUrl.TrimEnd('/')}/rates";
+            _logger.LogInformation("Full URL being called: {Url}", fullUrl);
+            var response = await _httpClient.PostAsync(fullUrl, content, cancellationToken);
             
             _logger.LogInformation("DHL API response: {StatusCode} {ReasonPhrase}", 
                 (int)response.StatusCode, response.ReasonPhrase);
@@ -97,7 +122,8 @@ public class DhlApiHttpClient : IDhlApiClient
             if (!response.IsSuccessStatusCode)
             {
                 var errorContent = await response.Content.ReadAsStringAsync(cancellationToken);
-                _logger.LogError("DHL API error {StatusCode}: {Error}", response.StatusCode, SanitizeForLog(errorContent));
+                _logger.LogError("DHL API error {StatusCode}: {Error}", response.StatusCode, errorContent);
+                _logger.LogInformation("Request payload was: {Payload}", json);
                 throw new HttpRequestException($"DHL API error {response.StatusCode}: {response.ReasonPhrase}");
             }
 
@@ -187,7 +213,7 @@ public class DhlApiHttpClient : IDhlApiClient
 
         try
         {
-            var response = await _httpClient.GetAsync($"/track/shipments?trackingNumber={trackingNumber}", cancellationToken);
+            var response = await _httpClient.GetAsync($"/tracking?shipmentTrackingNumber={trackingNumber}", cancellationToken);
             
             if (!response.IsSuccessStatusCode)
             {

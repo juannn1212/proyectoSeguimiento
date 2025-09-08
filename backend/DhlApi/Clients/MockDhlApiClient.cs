@@ -4,16 +4,30 @@ namespace DhlApi.Clients;
 
 public class MockDhlApiClient : IDhlApiClient
 {
+    private readonly ILogger<MockDhlApiClient> _logger;
+
+    public MockDhlApiClient(ILogger<MockDhlApiClient> logger)
+    {
+        _logger = logger;
+    }
+
     public Task<RateQuoteResponse> GetRatesAsync(RateQuoteRequest request, CancellationToken cancellationToken)
     {
+        _logger.LogInformation("MOCK: Getting rates from {Origin} to {Destination}", 
+            $"{request.OriginCountry}-{request.OriginPostalCode}",
+            $"{request.DestinationCountry}-{request.DestinationPostalCode}");
+            
         var resp = new RateQuoteResponse
         {
             Services = new List<RateServiceDto>
             {
-                new RateServiceDto { ServiceCode = "EXPRESS", TotalPrice = 25.50m, Currency = "USD", EstimatedDeliveryDate = DateTime.UtcNow.AddDays(2) },
-                new RateServiceDto { ServiceCode = "ECONOMY", TotalPrice = 15.75m, Currency = "USD", EstimatedDeliveryDate = DateTime.UtcNow.AddDays(4) }
+                new RateServiceDto { ServiceCode = "EXPRESS WORLDWIDE", TotalPrice = 45.50m, Currency = "USD", EstimatedDeliveryDate = DateTime.UtcNow.AddDays(2) },
+                new RateServiceDto { ServiceCode = "EXPRESS 12:00", TotalPrice = 65.25m, Currency = "USD", EstimatedDeliveryDate = DateTime.UtcNow.AddDays(1) },
+                new RateServiceDto { ServiceCode = "EXPRESS 10:30", TotalPrice = 85.75m, Currency = "USD", EstimatedDeliveryDate = DateTime.UtcNow.AddDays(1) }
             }
         };
+        
+        _logger.LogInformation("MOCK: Returning {ServiceCount} rate options", resp.Services.Count);
         return Task.FromResult(resp);
     }
 
