@@ -25,7 +25,7 @@ public class DhlApiHttpClient : IDhlApiClient
         }
         if (!string.IsNullOrWhiteSpace(_options.ApiKey))
         {
-            _httpClient.DefaultRequestHeaders.Add("DHL-API-Key", _options.ApiKey);
+            _httpClient.DefaultRequestHeaders.Add("X-API-KEY", _options.ApiKey);
         }
         _httpClient.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
     }
@@ -87,16 +87,23 @@ public class DhlApiHttpClient : IDhlApiClient
         
         try
         {
+            _logger.LogInformation("Calling DHL API: POST /rates with payload size: {Size} bytes", json.Length);
+            
             var response = await _httpClient.PostAsync("/rates", content, cancellationToken);
+            
+            _logger.LogInformation("DHL API response: {StatusCode} {ReasonPhrase}", 
+                (int)response.StatusCode, response.ReasonPhrase);
             
             if (!response.IsSuccessStatusCode)
             {
                 var errorContent = await response.Content.ReadAsStringAsync(cancellationToken);
-                _logger.LogWarning("DHL API returned {StatusCode}: {Error}", response.StatusCode, SanitizeForLog(errorContent));
-                throw new HttpRequestException($"DHL API error: {response.StatusCode}");
+                _logger.LogError("DHL API error {StatusCode}: {Error}", response.StatusCode, SanitizeForLog(errorContent));
+                throw new HttpRequestException($"DHL API error {response.StatusCode}: {response.ReasonPhrase}");
             }
 
             var body = await response.Content.ReadAsStringAsync(cancellationToken);
+            _logger.LogInformation("DHL API success: Response size: {Size} bytes", body.Length);
+            
             var dhlResponse = JsonSerializer.Deserialize<dynamic>(body, JsonOptions);
             
             // Mapear respuesta de MyDHL a nuestro formato
@@ -112,6 +119,7 @@ public class DhlApiHttpClient : IDhlApiClient
                 EstimatedDeliveryDate = DateTime.UtcNow.AddDays(2) 
             });
             
+            _logger.LogInformation("Mapped {ServiceCount} services from DHL response", services.Count);
             return new RateQuoteResponse { Services = services };
         }
         catch (HttpRequestException)

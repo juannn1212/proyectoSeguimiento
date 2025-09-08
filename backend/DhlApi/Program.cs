@@ -1,5 +1,6 @@
 using DhlApi.Clients;
 using DhlApi.Contracts;
+using DhlApi.Middleware;
 using DhlApi.Persistence;
 using DhlApi.Services;
 using DhlApi.Validators;
@@ -10,6 +11,12 @@ using Polly;
 using Polly.Extensions.Http;
 
 var builder = WebApplication.CreateBuilder(args);
+
+// Logging
+builder.Logging.ClearProviders();
+builder.Logging.AddConsole();
+builder.Logging.AddDebug();
+builder.Logging.SetMinimumLevel(LogLevel.Information);
 
 // Servicios
 builder.Services.AddControllers();
@@ -80,6 +87,7 @@ if (app.Environment.IsDevelopment())
     app.UseSwaggerUI();
 }
 
+app.UseMiddleware<RequestLoggingMiddleware>();
 app.UseCors(corsPolicy);
 app.UseHttpsRedirection();
 
